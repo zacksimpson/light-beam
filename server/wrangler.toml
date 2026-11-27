@@ -1,0 +1,21 @@
+name = "light-beam"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# swept for expired links every hour, independent of whatever the R2 lifecycle
+# rule below is doing - two unrelated things have to fail for storage to pile up.
+[triggers]
+crons = ["0 * * * *"]
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "light-beam-uploads"
+
+# non-secret config. edit these for your own deployment.
+[vars]
+PUBLIC_BASE_URL = "https://light-beam.your-subdomain.workers.dev"
+DEFAULT_EXPIRY_HOURS = "24"
+R2_BUCKET_NAME = "light-beam-uploads"
+
+# everything else (UPLOAD_SECRET, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
+# R2_SECRET_ACCESS_KEY) is a secret - see server/README.md.

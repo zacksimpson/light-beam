@@ -1,0 +1,6 @@
+# copy this file to local.properties (gitignored) and fill in your own
+# self-hosted server's values before building. left blank, Beam just reports
+# it isn't configured instead of trying to reach anyone's server.
+
+BEAM_SERVER_URL=https://your-worker-subdomain.workers.dev
+BEAM_UPLOAD_SECRET=the-same-secret-you-set-with-wrangler-secret-put-UPLOAD_SECRET
