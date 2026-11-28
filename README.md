@@ -1,43 +1,52 @@
 # Beam
 
-Beam is a Light Phone III tool for sending a photo or video as a short-lived
-link instead of over MMS/SMS, so the recipient gets the original quality
-instead of whatever your carrier's compression did to it.
+A tool for sending a photo or video from the Light Phone III as a temporary link, so the recipient gets the original quality instead of whatever MMS compression does to it.
 
-This is a self-hosted source project, not a universal download. Using it
-means you will:
+This is a user-hosted source project, using a bring-your-own-server model. 
 
-1. clone or fork this repository;
-2. deploy your own copy of the server (a Cloudflare Worker + R2 bucket -
-   see [`server/README.md`](server/README.md));
-3. build the Android tool against that server's URL and your own upload
-   secret (see [`android/README.md`](android/README.md)); and
-4. sideload it onto your own Light Phone III.
+## Features
 
-There is no Beam-operated service anywhere. Nothing you send through a tool
-built this way ever passes through anything I run or can see - every link
-lives entirely in storage you control, under credentials only you hold.
+* Pick any photo or video from your library and send it as a link instead of an MMS attachment
+* Original file quality, streamed straight through and never recompressed
+* Links expire automatically (24 hours by default) and get swept from storage after
+* Copy the link to your clipboard to paste into a text message
+* No account, no shared backend, and your data never touches someone else's server
 
-## How it works
+## Privacy
 
-- Pick a photo or video on the phone. Beam streams the original bytes
-  straight to a presigned upload URL your server hands it - never recompressed,
-  never held in memory in full.
-- Your server returns a share link with an expiry (24 hours by default).
-  Anyone with the link can view it until then; after that it's deleted.
-- Text the link instead of the media. It's plain text, so it goes through SMS
-  untouched; the recipient gets the original file from your server, not a
-  recompressed copy from the carrier.
+Beam sends only the photo / video you pick and the expiry you've set. It does not attach your name, account, or device identifier to an upload.
 
-## Repository layout
+The file is deleted once its link expires, swept hourly with a bucket-wide lifecycle rule as a second safety net. There's no backup copy anywhere.
 
-- [`android/`](android/) - the Light SDK tool itself.
-- [`server/`](server/) - the Cloudflare Worker + R2 backend each operator
-  deploys on their own.
+Anyone with the link can view, download, or redistribute it until then. Share links only with people you trust, and generally don't share things as links that are sensitive.
 
-## Why BYOS
+Network providers temporarily process your public IP through their own infrastructure, the same as any site running behind a CDN. (That's inherent to using any host at all)
 
-Every operator deploys their own server with their own storage credentials.
-I publish the shape of the thing; your data never touches anything of mine,
-and I never have to hold, see, or be responsible for anyone else's photos or
-videos. See each subdirectory's README for the one-time setup.
+## Self-hosting
+
+1. Deploy your own copy of the server, a Cloudflare Worker + R2 bucket - see [`server/README.md`](server/README.md)
+2. Build the Android tool against that server's URL and your own upload secret - see [`android/README.md`](android/README.md)
+3. Sideload it onto your Light Phone III
+
+## Building
+
+The tool lives in `android/` and builds inside a checkout of [light-sdk](https://github.com/lightphone/light-sdk). Add this to the end of the SDK's `settings.gradle.kts`:
+
+```kotlin
+include(":beam")
+project(":beam").projectDir = file("/path/to/light-beam/android")
+```
+
+Then, from the SDK directory:
+
+```
+./gradlew :beam:assembleDebug
+```
+
+## Support
+
+If any of my tools have been useful to you, I'd love to hear from you! Feel free to reach out [here](mailto:zacksimpson24@gmail.com). Another way to support is to [consider sponsoring](https://github.com/sponsors/zacksimpson). Either way, it means a lot!
+
+## Credits
+* [The Light Phone](https://www.thelightphone.com) - for building a phone worth making tools for
+* [Vorssaint](https://vorssaint.com/), a free open source Mac utility which gave me the idea for the shape of the tool
