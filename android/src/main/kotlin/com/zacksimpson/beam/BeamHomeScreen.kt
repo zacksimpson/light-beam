@@ -20,7 +20,7 @@ import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.rememberPermissionRequestLauncher
 import com.thelightphone.sdk.ui.LightBarButton
 import com.thelightphone.sdk.ui.LightBottomBar
-import com.thelightphone.sdk.ui.LightScrollView
+import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.LightTheme
@@ -29,7 +29,6 @@ import com.thelightphone.sdk.ui.LightThemeTokens
 import com.thelightphone.sdk.ui.LightTopBar
 import com.thelightphone.sdk.ui.LightTopBarCenter
 import com.thelightphone.sdk.ui.gridUnitsAsDp
-import com.thelightphone.sdk.ui.lightClickable
 
 @InitialScreen
 class BeamHomeScreen(sealedActivity: SealedLightActivity) :
@@ -62,10 +61,13 @@ class BeamHomeScreen(sealedActivity: SealedLightActivity) :
                         },
                     )
                     is BeamHomeState.Ready -> MediaListContent(
-                        images = s.images,
-                        videos = s.videos,
+                        items = s.items,
+                        media = lightContext.media,
                         onSelect = { item ->
-                            navigateTo(screenFactory = { BeamUploadScreen(it, item) })
+                            navigateTo(screenFactory = { BeamPreviewScreen(it, item) })
+                        },
+                        onOpenLinks = {
+                            navigateTo(screenFactory = { BeamLinksScreen(it) })
                         },
                     )
                 }
@@ -120,16 +122,21 @@ private fun AccessNeededContent(onGrant: () -> Unit) {
 
 @Composable
 private fun MediaListContent(
-    images: List<LightMedia.Item.Image>,
-    videos: List<LightMedia.Item.Video>,
+    items: List<LightMedia.Item>,
+    media: LightMedia,
     onSelect: (LightMedia.Item) -> Unit,
+    onOpenLinks: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
             center = LightTopBarCenter.Text("Beam"),
+            rightButton = LightBarButton.LightIcon(
+                icon = LightIcons.LIST,
+                onClick = onOpenLinks,
+            ),
             modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
         )
-        if (images.isEmpty() && videos.isEmpty()) {
+        if (items.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -144,46 +151,12 @@ private fun MediaListContent(
                 )
             }
         } else {
-            LightScrollView(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(start = 1f.gridUnitsAsDp()),
-            ) {
-                if (images.isNotEmpty()) {
-                    LightText(
-                        text = "PHOTOS",
-                        variant = LightTextVariant.Detail,
-                        modifier = Modifier.padding(top = 0.5f.gridUnitsAsDp(), bottom = 0.25f.gridUnitsAsDp()),
-                    )
-                    images.forEach { image ->
-                        MediaRow(name = image.name, sizeBytes = image.sizeBytes, onClick = { onSelect(image) })
-                    }
-                }
-                if (videos.isNotEmpty()) {
-                    LightText(
-                        text = "VIDEOS",
-                        variant = LightTextVariant.Detail,
-                        modifier = Modifier.padding(top = 1f.gridUnitsAsDp(), bottom = 0.25f.gridUnitsAsDp()),
-                    )
-                    videos.forEach { video ->
-                        MediaRow(name = video.name, sizeBytes = video.sizeBytes, onClick = { onSelect(video) })
-                    }
-                }
-            }
+            BeamMediaGrid(
+                items = items,
+                media = media,
+                onSelect = onSelect,
+                modifier = Modifier.weight(1f),
+            )
         }
-    }
-}
-
-@Composable
-private fun MediaRow(name: String, sizeBytes: Long, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .lightClickable(onClick = onClick)
-            .padding(vertical = 0.75f.gridUnitsAsDp()),
-    ) {
-        LightText(text = name, variant = LightTextVariant.Copy)
-        LightText(text = formatByteSize(sizeBytes), variant = LightTextVariant.Detail)
     }
 }

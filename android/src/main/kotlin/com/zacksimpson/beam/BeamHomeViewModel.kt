@@ -17,10 +17,7 @@ import kotlinx.coroutines.launch
 sealed class BeamHomeState {
     data object CheckingAccess : BeamHomeState()
     data object AccessNeeded : BeamHomeState()
-    data class Ready(
-        val images: List<LightMedia.Item.Image>,
-        val videos: List<LightMedia.Item.Video>,
-    ) : BeamHomeState()
+    data class Ready(val items: List<LightMedia.Item>) : BeamHomeState()
 }
 
 class BeamHomeViewModel(
@@ -44,10 +41,9 @@ class BeamHomeViewModel(
                 _state.value = BeamHomeState.AccessNeeded
                 return@launch
             }
-            _state.value = BeamHomeState.Ready(
-                images = media.loadImages().items,
-                videos = media.loadVideos().items,
-            )
+            val merged = (media.loadImages().items + media.loadVideos().items)
+                .sortedByDescending { it.dateAddedEpochSeconds }
+            _state.value = BeamHomeState.Ready(merged)
         }
     }
 

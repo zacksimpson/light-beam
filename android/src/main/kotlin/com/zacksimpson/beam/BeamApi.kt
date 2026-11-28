@@ -31,6 +31,23 @@ data class CreateUploadResponse(
     val expiresAtEpochSeconds: Long,
 )
 
+@Serializable
+data class UploadSummary(
+    val token: String,
+    val sizeBytes: Long,
+    val expiresAtEpochSeconds: Long,
+    val shareUrl: String,
+)
+
+@Serializable
+private data class ListUploadsResponse(val uploads: List<UploadSummary>)
+
+@Serializable
+private data class AdjustExpiryRequest(val expiresInHours: Double)
+
+@Serializable
+private data class AdjustExpiryResponse(val expiresAtEpochSeconds: Long)
+
 class BeamApiException(message: String) : Exception(message)
 
 /**
@@ -102,6 +119,41 @@ class BeamApi(
         val request = Request.Builder().url(uploadUrl).put(requestBody).build()
         execute(request)
         Unit
+    }
+
+    suspend fun listUploads(): List<UploadSummary> = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw BeamApiException("No server configured yet. See the Beam README.")
+        val request = Request.Builder()
+            .url("$serverBaseUrl/uploads")
+            .addHeader("Authorization", "Bearer $uploadSecret")
+            .get()
+            .build()
+        json.decodeFromString(ListUploadsResponse.serializer(), execute(request)).uploads
+    }
+
+    suspend fun deleteUpload(token: String) = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw BeamApiException("No server configured yet. See the Beam README.")
+        val request = Request.Builder()
+            .url("$serverBaseUrl/uploads/$token")
+            .addHeader("Authorization", "Bearer $uploadSecret")
+            .delete()
+            .build()
+        execute(request)
+        Unit
+    }
+
+    suspend fun adjustExpiry(token: String, expiresInHours: Double): Long = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw BeamApiException("No server configured yet. See the Beam README.")
+        val requestJson = json.encodeToString(
+            AdjustExpiryRequest.serializer(),
+            AdjustExpiryRequest(expiresInHours),
+        )
+        val request = Request.Builder()
+            .url("$serverBaseUrl/uploads/$token")
+            .addHeader("Authorization", "Bearer $uploadSecret")
+            .patch(requestJson.toRequestBody("application/json".toMediaType()))
+            .build()
+        json.decodeFromString(AdjustExpiryResponse.serializer(), execute(request)).expiresAtEpochSeconds
     }
 
     private fun execute(request: Request): String {
