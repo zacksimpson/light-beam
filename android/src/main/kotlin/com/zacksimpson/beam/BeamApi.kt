@@ -29,6 +29,7 @@ data class CreateUploadResponse(
     val uploadUrl: String,
     val shareUrl: String,
     val expiresAtEpochSeconds: Long,
+    val token: String,
 )
 
 @Serializable

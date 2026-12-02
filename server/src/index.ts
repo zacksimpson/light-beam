@@ -88,7 +88,7 @@ async function handleCreateUpload(request: Request, env: Env): Promise<Response>
   const uploadUrl = await presign(env, "PUT", key, UPLOAD_URL_TTL_SECONDS);
   const shareUrl = `${env.PUBLIC_BASE_URL}/l/${token}`;
 
-  return Response.json({ uploadUrl, shareUrl, expiresAtEpochSeconds });
+  return Response.json({ uploadUrl, shareUrl, expiresAtEpochSeconds, token });
 }
 
 async function handleLink(token: string, env: Env): Promise<Response> {

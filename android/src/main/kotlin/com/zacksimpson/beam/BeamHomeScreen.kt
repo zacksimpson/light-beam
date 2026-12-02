@@ -131,10 +131,9 @@ private fun MediaListContent(
         LightTopBar(
             center = LightTopBarCenter.Text("Beam"),
             rightButton = LightBarButton.LightIcon(
-                icon = LightIcons.LIST,
+                icon = LightIcons.TETHERING,
                 onClick = onOpenLinks,
             ),
-            modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
         )
         if (items.isEmpty()) {
             Box(

@@ -3,6 +3,7 @@ id = "com.zacksimpson.beam"
 label = "Beam"
 versionCode = 1
 versionName = "0.1.0"
+orientation = "portrait"
 # internet to reach your own self-hosted server; media permissions to read the
 # photo/video you pick (streamed straight to the upload, never decoded in full)
 permissions = [

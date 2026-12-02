@@ -114,6 +114,10 @@ class BeamLinkDetailScreen(
 
                 LightBottomBar(
                     items = listOf(
+                        LightBarButton.Text(
+                            text = "COPY",
+                            onClick = { lightContext.clipboard.copyText("Beam link", upload.shareUrl) },
+                        ),
                         LightBarButton.Text(text = "REMOVE", onClick = { viewModel.remove() }),
                     ),
                 )

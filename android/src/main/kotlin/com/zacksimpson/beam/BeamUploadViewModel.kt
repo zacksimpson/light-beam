@@ -20,6 +20,7 @@ class BeamUploadViewModel(
     private val media: LightMedia,
     private val item: LightMedia.Item,
     private val api: BeamApi,
+    private val linkRegistry: BeamLinkRegistry,
 ) : LightViewModel<Unit>() {
 
     private val _state = MutableStateFlow<BeamUploadState>(BeamUploadState.Uploading)
@@ -65,6 +66,9 @@ class BeamUploadViewModel(
                         },
                     )
                 } ?: error("Couldn't read that file. It may have been deleted.")
+                // best-effort: this is only so the links screen can show a thumbnail
+                // later, never a reason to report a successful upload as failed.
+                runCatching { linkRegistry.record(created.token, item) }
                 BeamUploadState.Done(
                     shareUrl = created.shareUrl,
                     expiresAt = Instant.fromEpochSeconds(created.expiresAtEpochSeconds),
