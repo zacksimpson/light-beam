@@ -52,7 +52,7 @@ private data class AdjustExpiryResponse(val expiresAtEpochSeconds: Long)
 class BeamApiException(message: String) : Exception(message)
 
 /**
- * Talks to a self-hosted Beam server (see /server in this repo). There is no
+ * talks to a self-hosted Beam server (see /server in this repo). there is no
  * Beam-operated service anywhere: [serverBaseUrl] and [uploadSecret] come from
  * whatever the person building this tool configured in their own
  * local.properties, pointing at their own deployment.
@@ -91,7 +91,7 @@ class BeamApi(
         }
 
     /**
-     * PUTs [input] straight to a presigned upload URL, reporting bytes sent as it
+     * puts [input] straight to a presigned upload URL, reporting bytes sent as it
      * goes. [input] must already be open; this does not close it.
      */
     suspend fun uploadStream(
