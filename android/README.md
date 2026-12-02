@@ -9,19 +9,24 @@ Beam-operated backend; see `../server` for the one piece you deploy yourself.
 
 ## Set up a light-sdk checkout
 
-This tool isn't a standalone Gradle project - like every other Light SDK
-tool, it only builds as a module included from a `light-sdk` checkout's
-`settings.gradle.kts`. If you don't already have one:
+Like every Light SDK tool, this one only builds as a module included from a
+`light-sdk` checkout - it's not a standalone Gradle project.
+
+Beam won't build against a regular upstream `light-sdk` checkout, though -
+it depends on a few small SDK additions that only exist on the
+`beam-media-additions` branch of this project's `light-sdk` fork. Clone
+that branch specifically:
 
 ```bash
-git clone https://github.com/lightphone/light-sdk.git
+git clone --branch beam-media-additions https://github.com/zacksimpson/light-sdk.git light-sdk-beam
 ```
 
-Then add this to the bottom of `light-sdk/settings.gradle.kts` (adjust the
-path to wherever you cloned this repo):
+Add this to the bottom of `light-sdk-beam/settings.gradle.kts` (adjust the
+path to wherever you cloned this repo; this line is local-only, not
+committed to that branch):
 
 ```kotlin
-// local-only, do not commit: Beam
+// external tool module, not tracked by this repo
 include(":beam")
 project(":beam").projectDir = file("/path/to/light-beam/android")
 ```
@@ -39,14 +44,29 @@ gitignored - nobody's values ever end up in this repo.
 
 ## Build and install
 
-From the `light-sdk` checkout:
+The build itself runs from the `light-sdk-beam` checkout, since that's where
+`gradlew` lives - but the module's `projectDir` points back at this repo, so
+the APK lands here too, not under `light-sdk-beam`:
 
 ```bash
 ./gradlew :beam:assembleDebug
-adb install -r beam/build/outputs/apk/debug/beam-debug.apk
+adb install -r /path/to/light-beam/android/build/outputs/apk/debug/beam-debug.apk
 ```
 
 As of this writing, LightOS can't yet install community tools through its own
 seamless pipeline - ADB sideloading (above), or `./gradlew :beam:uploadTool`
 over the Tool Manager's dev-mode wifi upload, are the ways to get it onto a
 real Light Phone III. See the SDK's own README for current status.
+
+## Optional: color while Beam is open
+
+LightOS keeps a systemwide grayscale filter on everywhere except Camera/Album.
+Beam can turn color on for itself while it's in the foreground, but only with
+a permission that isn't grantable through the normal install flow:
+
+```bash
+adb shell pm grant com.zacksimpson.beam android.permission.WRITE_SECURE_SETTINGS
+```
+
+Skip this and Beam just stays grayscale like any other tool - nothing else
+about it depends on this permission.

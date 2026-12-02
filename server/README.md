@@ -4,23 +4,6 @@ A Cloudflare Worker that mints short-lived upload/download links against your
 own R2 bucket. There's no Beam-operated service - this is the whole thing, and
 you deploy your own copy.
 
-How it works:
-
-- The Android tool asks this worker for an upload slot (`POST /uploads`,
-  authenticated with a shared secret you set). The worker hands back a
-  presigned R2 PUT URL and a share link.
-- The tool uploads the original photo/video straight to R2 using that URL -
-  the worker's own compute never sees the bytes.
-- Opening the share link (`GET /l/:token`) redirects to a freshly presigned
-  GET URL, or `410` if it's past its expiry.
-- An hourly cron sweeps the bucket and deletes anything expired, independent
-  of whatever R2's own lifecycle rule (below) is doing. Two unrelated things
-  have to fail for storage to pile up.
-
-The expiry itself lives in the object's key (`<expires-at-epoch>-<random>`),
-not a database - checking or sweeping a link only ever needs the key it's
-already holding.
-
 ## 1. Create an R2 bucket and API token
 
 1. In the Cloudflare dashboard: R2 → create a bucket (e.g. `light-beam-uploads`).
@@ -32,12 +15,12 @@ already holding.
 
 Edit `wrangler.toml`:
 
-- `PUBLIC_BASE_URL` - set this once you know your worker's URL (step 4), then
+- `PUBLIC_BASE_URL` - set this once you know your worker's URL (step 3), then
   redeploy.
 - `R2_BUCKET_NAME` - matches the bucket you created.
-- `DEFAULT_EXPIRY_HOURS` - how long a link lives before it's deleted. 24 is a
-  reasonable default; this isn't currently adjustable per-upload from the
-  tool.
+- `DEFAULT_EXPIRY_HOURS` - how long a new link lives before deletion (24 is
+  reasonable). Only adjustable per-link afterward, from Active Links - not
+  at upload time.
 
 Set secrets (never put these in `wrangler.toml`):
 
@@ -48,10 +31,10 @@ npx wrangler secret put R2_ACCESS_KEY_ID
 npx wrangler secret put R2_SECRET_ACCESS_KEY
 ```
 
-`UPLOAD_SECRET` is one you make up yourself - anything long and random. It's
-the same value you'll put in the Android tool's `local.properties` as
-`BEAM_UPLOAD_SECRET`. Without it, anyone who finds your worker's URL could
-upload to your bucket; this is the only thing standing in the way of that.
+`UPLOAD_SECRET` is one you make up - long and random. Use the same value as
+`BEAM_UPLOAD_SECRET` in the Android tool's `local.properties`; it's the only
+thing stopping anyone who finds your worker's URL from uploading to your
+bucket.
 
 ## 3. Install and deploy
 
@@ -60,18 +43,37 @@ npm install
 npm run deploy
 ```
 
-Wrangler prints the worker's URL on first deploy. Put that in
-`PUBLIC_BASE_URL` in `wrangler.toml` and `BEAM_SERVER_URL` in the Android
-tool's `local.properties`, then `npm run deploy` again so share links point
-at the right place.
+Wrangler prints the worker's URL on first deploy - put that in
+`PUBLIC_BASE_URL` and the Android tool's `BEAM_SERVER_URL`, then deploy again
+so share links point at the right place.
 
-## 4. Belt and suspenders
+## 4. Add a cleanup backstop
 
-The hourly cron (already wired up in `wrangler.toml`) is the primary cleanup
-path. As a second, independent safety net, add an R2 lifecycle rule in the
-dashboard (R2 → your bucket → Settings → Object lifecycle rules) that deletes
-everything after, say, 2 days - comfortably longer than `DEFAULT_EXPIRY_HOURS`,
-so it only ever fires if the cron itself has been broken for a while.
+The hourly cron in `wrangler.toml` is the primary cleanup path. As a backstop,
+add an R2 lifecycle rule (R2 → your bucket → Settings → Object lifecycle
+rules) deleting everything after a couple days - well past
+`DEFAULT_EXPIRY_HOURS`, so it only fires if the cron's been broken a while.
+
+## How it works
+
+- The Android tool asks this worker for an upload slot (`POST /uploads`,
+  authenticated with a shared secret you set). The worker hands back a
+  presigned R2 PUT URL and a share link.
+- The tool uploads the original photo/video straight to R2 using that URL -
+  the worker's own compute never sees the bytes.
+- Opening the share link (`GET /l/:token`) serves a small page showing the
+  media, how long it has left, and a download button, all backed by freshly
+  presigned R2 GET URLs - or `410` if the link's already expired.
+- An hourly cron sweeps the bucket and deletes anything expired, independent
+  of whatever R2's own lifecycle rule (above) is doing. Two unrelated things
+  have to fail for storage to pile up.
+- `PUT /settings` (same shared secret) sets the title shown on every link's
+  page - the Android tool's Settings screen calls this. Defaults to "Beam"
+  if it's never been set.
+
+The expiry itself lives in the object's key (`<token>-<expires-at-epoch>`),
+not a database - checking or sweeping a link only ever needs the key it's
+already holding.
 
 ## Costs
 
