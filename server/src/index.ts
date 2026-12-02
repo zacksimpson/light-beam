@@ -193,7 +193,7 @@ function renderLinkPage(opts: {
     flex: 1;
     min-height: 0;
     width: 100%;
-    max-width: 480px;
+    max-width: 640px;
     margin: 0 auto;
     display: flex;
     align-items: center;
