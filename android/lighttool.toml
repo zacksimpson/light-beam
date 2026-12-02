@@ -5,12 +5,21 @@ versionCode = 1
 versionName = "0.1.0"
 orientation = "portrait"
 # internet to reach your own self-hosted server; media permissions to read the
-# photo/video you pick (streamed straight to the upload, never decoded in full)
+# photo/video you pick (streamed straight to the upload, never decoded in full).
+#
+# WRITE_SECURE_SETTINGS is here for the grayscale exception: LightOS keeps a systemwide
+# B&W filter on except in Camera/Album, and nothing in light-sdk exposes a supported way
+# for a tool to opt into color (same situation photos-tool hit). this is added locally to
+# LightToolPolicy.ALLOWED_PERMISSIONS (not upstream) as a dev workaround; the manifest
+# declaration alone grants nothing, still needs
+# `adb shell pm grant com.zacksimpson.beam android.permission.WRITE_SECURE_SETTINGS`
+# over a debug connection.
 permissions = [
     "android.permission.INTERNET",
     "android.permission.ACCESS_NETWORK_STATE",
     "android.permission.READ_MEDIA_IMAGES",
     "android.permission.READ_MEDIA_VIDEO",
+    "android.permission.WRITE_SECURE_SETTINGS",
 ]
 capabilities = []
 # for the LightOS emulator, use the line below and build with -DlightSdk.allowAltServerPackage=true

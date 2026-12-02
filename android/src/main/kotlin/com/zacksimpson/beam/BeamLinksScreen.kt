@@ -1,7 +1,5 @@
 package com.zacksimpson.beam
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -58,6 +56,16 @@ class BeamLinksScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): BeamLinksViewModel =
         BeamLinksViewModel(BeamApi(BuildConfig.BEAM_SERVER_URL, BuildConfig.BEAM_UPLOAD_SECRET))
+
+    override fun willShow() {
+        super.willShow()
+        GrayscaleFilter.keepColorOn(lightContext)
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        GrayscaleFilter.restoreGrayscale(lightContext)
+    }
 
     @Composable
     override fun Content() {
@@ -156,14 +164,10 @@ private fun LinkRow(
     LaunchedEffect(upload.token) {
         val resolved = registry.lookupItem(upload.token) ?: return@LaunchedEffect
         item = resolved
-        bitmap = decodeThumbnail(media, resolved, targetPx)
+        bitmap = decodeThumbnail(media, resolved, targetPx).bitmap
     }
 
-    val alpha by animateFloatAsState(
-        targetValue = if (bitmap != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "linkThumbnailFadeIn",
-    )
+    val alpha = rememberFadeInAlpha(visible = bitmap != null)
 
     Row(
         modifier = Modifier

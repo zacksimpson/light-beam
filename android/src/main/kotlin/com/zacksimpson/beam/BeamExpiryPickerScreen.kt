@@ -40,6 +40,16 @@ val BEAM_EXPIRY_OPTIONS = listOf(
  *  preference, so it generally doesn't land exactly on one of these presets. */
 class BeamExpiryPickerScreen(sealedActivity: SealedLightActivity) : SimpleLightScreen<Double?>(sealedActivity) {
 
+    override fun willShow() {
+        super.willShow()
+        GrayscaleFilter.keepColorOn(lightContext)
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        GrayscaleFilter.restoreGrayscale(lightContext)
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()

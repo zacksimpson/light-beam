@@ -58,6 +58,16 @@ class BeamPreviewScreen(
 
     override fun createViewModel(): BeamPreviewViewModel = BeamPreviewViewModel(lightContext.media, item)
 
+    override fun willShow() {
+        super.willShow()
+        GrayscaleFilter.keepColorOn(lightContext)
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        GrayscaleFilter.restoreGrayscale(lightContext)
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()

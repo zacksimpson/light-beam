@@ -45,6 +45,16 @@ class BeamUploadScreen(
         linkRegistry = BeamLinkRegistry(lightContext.dataStore),
     )
 
+    override fun willShow() {
+        super.willShow()
+        GrayscaleFilter.keepColorOn(lightContext)
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        GrayscaleFilter.restoreGrayscale(lightContext)
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
