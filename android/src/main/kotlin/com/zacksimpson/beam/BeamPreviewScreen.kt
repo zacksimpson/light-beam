@@ -42,10 +42,15 @@ private const val MAX_ZOOM = 5f
 
 /** shown after picking a photo/video and before uploading it: back button, the file's
  *  size in the header, pinch-to-zoom and pan for photos (same gesture code as
- *  photos-tool's viewer), real playback for videos, and an UPLOAD button to continue. */
+ *  photos-tool's viewer), real playback for videos, and an UPLOAD button to continue.
+ *  also reused read-only from the active links screen to view what a link points to -
+ *  there, showUploadButton is false and displaySizeBytes carries the real size from the
+ *  server (the stand-in Item looked up locally doesn't know it). */
 class BeamPreviewScreen(
     sealedActivity: SealedLightActivity,
     private val item: LightMedia.Item,
+    private val displaySizeBytes: Long = item.sizeBytes,
+    private val showUploadButton: Boolean = true,
 ) : LightScreen<Unit, BeamPreviewViewModel>(sealedActivity) {
 
     override val viewModelClass: Class<BeamPreviewViewModel>
@@ -69,7 +74,7 @@ class BeamPreviewScreen(
                         icon = LightIcons.BACK,
                         onClick = { goBack() },
                     ),
-                    center = LightTopBarCenter.Text(formatByteSize(item.sizeBytes)),
+                    center = LightTopBarCenter.Text(formatByteSize(displaySizeBytes)),
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                 )
 
@@ -84,16 +89,18 @@ class BeamPreviewScreen(
                     }
                 }
 
-                LightBottomBar(
-                    items = listOf(
-                        LightBarButton.Text(
-                            text = "UPLOAD",
-                            onClick = {
-                                navigateTo(screenFactory = { BeamUploadScreen(it, item) })
-                            },
+                if (showUploadButton) {
+                    LightBottomBar(
+                        items = listOf(
+                            LightBarButton.Text(
+                                text = "UPLOAD",
+                                onClick = {
+                                    navigateTo(screenFactory = { BeamUploadScreen(it, item) })
+                                },
+                            ),
                         ),
-                    ),
-                )
+                    )
+                }
             }
         }
     }

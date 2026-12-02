@@ -107,6 +107,16 @@ class BeamLinksScreen(sealedActivity: SealedLightActivity) :
                                             viewModel.refresh()
                                         }
                                     },
+                                    onViewMedia = { item ->
+                                        navigateTo(screenFactory = {
+                                            BeamPreviewScreen(
+                                                it,
+                                                item,
+                                                displaySizeBytes = upload.sizeBytes,
+                                                showUploadButton = false,
+                                            )
+                                        })
+                                    },
                                 )
                             }
                         }
@@ -138,12 +148,15 @@ private fun LinkRow(
     targetPx: Int,
     registry: BeamLinkRegistry,
     onClick: () -> Unit,
+    onViewMedia: (LightMedia.Item) -> Unit,
 ) {
+    var item by remember(upload.token) { mutableStateOf<LightMedia.Item?>(null) }
     var bitmap by remember(upload.token) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(upload.token) {
-        val image = registry.lookupImage(upload.token) ?: return@LaunchedEffect
-        bitmap = decodeThumbnail(media, image, targetPx)
+        val resolved = registry.lookupItem(upload.token) ?: return@LaunchedEffect
+        item = resolved
+        bitmap = decodeThumbnail(media, resolved, targetPx)
     }
 
     val alpha by animateFloatAsState(
@@ -155,14 +168,14 @@ private fun LinkRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .lightClickable(onClick = onClick)
             .padding(vertical = 0.5f.gridUnitsAsDp()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .size(THUMBNAIL_GRID_UNITS.gridUnitsAsDp())
-                .background(CheckerColorA),
+                .background(CheckerColorA)
+                .let { base -> item?.let { base.lightClickable(onClick = { onViewMedia(it) }) } ?: base },
         ) {
             bitmap?.let {
                 Image(
@@ -173,7 +186,12 @@ private fun LinkRow(
                 )
             }
         }
-        Column(modifier = Modifier.padding(start = 0.75f.gridUnitsAsDp())) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .lightClickable(onClick = onClick)
+                .padding(start = 0.75f.gridUnitsAsDp()),
+        ) {
             LightText(text = formatByteSize(upload.sizeBytes), variant = LightTextVariant.Copy)
             LightText(
                 text = formatExpiry(Instant.fromEpochSeconds(upload.expiresAtEpochSeconds)),

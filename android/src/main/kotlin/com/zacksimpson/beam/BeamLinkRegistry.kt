@@ -34,13 +34,16 @@ class BeamLinkRegistry(private val dataStore: DataStore<Preferences>) {
         }
     }
 
-    /** a stand-in Item carrying just enough (its id) for LightMedia.decodeImage - real
-     *  name/size/date aren't known here and aren't needed for that call. null if this
-     *  token's upload wasn't made by this install, or it was a video. */
-    suspend fun lookupImage(token: String): LightMedia.Item.Image? {
+    /** a stand-in Item carrying just enough (its id) for decoding a thumbnail or opening
+     *  the viewer - real name/size/date aren't known here and aren't needed for either.
+     *  null if this token's upload wasn't made by this install. */
+    suspend fun lookupItem(token: String): LightMedia.Item? {
         val entry = readRegistry(dataStore.data.first()).entries[token] ?: return null
-        if (entry.isVideo) return null
-        return LightMedia.Item.Image(id = entry.itemId, name = "", sizeBytes = 0, dateAddedEpochSeconds = 0)
+        return if (entry.isVideo) {
+            LightMedia.Item.Video(id = entry.itemId, name = "", sizeBytes = 0, dateAddedEpochSeconds = 0)
+        } else {
+            LightMedia.Item.Image(id = entry.itemId, name = "", sizeBytes = 0, dateAddedEpochSeconds = 0)
+        }
     }
 
     private fun readRegistry(prefs: Preferences): Registry {

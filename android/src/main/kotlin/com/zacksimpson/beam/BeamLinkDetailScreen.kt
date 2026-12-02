@@ -26,17 +26,10 @@ import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 import kotlin.time.Instant
 
-private val EXPIRY_PRESETS = listOf(
-    "1 HOUR" to 1.0,
-    "6 HOURS" to 6.0,
-    "24 HOURS" to 24.0,
-    "3 DAYS" to 72.0,
-    "7 DAYS" to 168.0,
-)
-
-/** one active link: current size/expiry, a tap-list of expiry presets (same link stays
- *  valid, the server rewrites its expiry in place), and a REMOVE button to take it down
- *  right now. */
+/** one active link: a settings-style row (current time remaining, tap through to change
+ *  it - same ValueRow shape as reminders-native's Task Behaviors screen), and COPY /
+ *  REMOVE at the bottom. REMOVE goes through a confirm screen first, same as the SDK's
+ *  own AuthenticatorConfirmRemoveScreen. */
 class BeamLinkDetailScreen(
     sealedActivity: SealedLightActivity,
     private val upload: UploadSummary,
@@ -74,42 +67,28 @@ class BeamLinkDetailScreen(
                     modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
                 )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 1f.gridUnitsAsDp()),
-                ) {
-                    LightText(
-                        text = formatExpiry(Instant.fromEpochSeconds(upload.expiresAtEpochSeconds)),
-                        variant = LightTextVariant.Copy,
-                        modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
-                    )
-
+                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     val failure = state as? BeamLinkDetailState.Failed
                     if (failure != null) {
                         LightText(
                             text = failure.message,
                             variant = LightTextVariant.Detail,
-                            modifier = Modifier.padding(bottom = 1f.gridUnitsAsDp()),
+                            modifier = Modifier.padding(
+                                horizontal = 1.5f.gridUnitsAsDp(),
+                                vertical = 1f.gridUnitsAsDp(),
+                            ),
                         )
                     }
 
-                    LightText(
-                        text = "SET EXPIRY TO",
-                        variant = LightTextVariant.Detail,
-                        modifier = Modifier.padding(bottom = 0.25f.gridUnitsAsDp()),
+                    ValueRow(
+                        label = "Link Expiration",
+                        value = formatExpiry(Instant.fromEpochSeconds(upload.expiresAtEpochSeconds)),
+                        onClick = {
+                            navigateTo(screenFactory = { BeamExpiryPickerScreen(it) }) { hours ->
+                                if (hours != null) viewModel.setExpiry(hours)
+                            }
+                        },
                     )
-                    EXPIRY_PRESETS.forEach { (label, hours) ->
-                        LightText(
-                            text = label,
-                            variant = LightTextVariant.Copy,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .lightClickable(onClick = { viewModel.setExpiry(hours) })
-                                .padding(vertical = 0.5f.gridUnitsAsDp()),
-                        )
-                    }
                 }
 
                 LightBottomBar(
@@ -118,10 +97,32 @@ class BeamLinkDetailScreen(
                             text = "COPY",
                             onClick = { lightContext.clipboard.copyText("Beam link", upload.shareUrl) },
                         ),
-                        LightBarButton.Text(text = "REMOVE", onClick = { viewModel.remove() }),
+                        LightBarButton.Text(
+                            text = "REMOVE",
+                            onClick = {
+                                navigateTo(screenFactory = { BeamConfirmRemoveLinkScreen(it, upload) }) { confirmed ->
+                                    if (confirmed) viewModel.remove()
+                                }
+                            },
+                        ),
                     ),
                 )
             }
         }
+    }
+}
+
+/** label + current value, tap through to change it - same shape as reminders-native's
+ *  Task Behaviors screen (e.g. "Default List" / "After Quick Add"). */
+@Composable
+private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = onClick)
+            .padding(start = 1.5f.gridUnitsAsDp(), top = 1f.gridUnitsAsDp(), bottom = 1f.gridUnitsAsDp()),
+    ) {
+        LightText(text = label, variant = LightTextVariant.Detail)
+        LightText(text = value, variant = LightTextVariant.Heading)
     }
 }

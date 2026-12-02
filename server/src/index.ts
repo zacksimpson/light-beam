@@ -27,6 +27,7 @@ const MAX_EXPIRY_HOURS = 24 * 30;
 // the share URL keeps using the same one.
 const TOKEN_HEX_CHARS = 24;
 const LINK_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
+const RAW_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})/raw$`);
 const UPLOAD_ITEM_PATTERN = new RegExp(`^/uploads/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
 
 export default {
@@ -42,6 +43,11 @@ export default {
     if (itemMatch) {
       if (request.method === "DELETE") return handleDeleteUpload(itemMatch[1], request, env);
       if (request.method === "PATCH") return handleAdjustExpiry(itemMatch[1], request, env);
+    }
+
+    const rawMatch = url.pathname.match(RAW_PATTERN);
+    if (request.method === "GET" && rawMatch) {
+      return handleRaw(rawMatch[1], env);
     }
 
     const linkMatch = url.pathname.match(LINK_PATTERN);
@@ -99,8 +105,182 @@ async function handleLink(token: string, env: Env): Promise<Response> {
     return new Response("this link has expired", { status: 410 });
   }
 
-  const downloadUrl = await presign(env, "GET", found.key, DOWNLOAD_URL_TTL_SECONDS);
-  return Response.redirect(downloadUrl, 302);
+  const head = await env.BUCKET.head(found.key);
+  const contentType = head?.httpMetadata?.contentType ?? "application/octet-stream";
+  const isVideo = contentType.startsWith("video/");
+  const filename = `beam.${isVideo ? "mp4" : "jpg"}`;
+
+  const viewUrl = await presign(env, "GET", found.key, DOWNLOAD_URL_TTL_SECONDS);
+  const downloadUrl = await presign(env, "GET", found.key, DOWNLOAD_URL_TTL_SECONDS, {
+    "response-content-disposition": `attachment; filename="${filename}"`,
+  });
+
+  return new Response(
+    renderLinkPage({
+      token,
+      viewUrl,
+      downloadUrl,
+      isVideo,
+      contentType,
+      filename,
+      expiresAtEpochSeconds: found.expiresAtEpochSeconds,
+    }),
+    { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
+  );
+}
+
+// same-origin copy of the object, used by the share-sheet save flow on the
+// link page - a fetch() against the presigned R2 url would need CORS headers
+// R2 doesn't send, but the worker's own binding has no such restriction.
+async function handleRaw(token: string, env: Env): Promise<Response> {
+  const found = await findByToken(env, token);
+  const now = Math.floor(Date.now() / 1000);
+  if (!found || now >= found.expiresAtEpochSeconds) {
+    return new Response("this link has expired", { status: 410 });
+  }
+
+  const object = await env.BUCKET.get(found.key);
+  if (!object) return new Response("not found", { status: 404 });
+
+  return new Response(object.body, {
+    headers: {
+      "content-type": object.httpMetadata?.contentType ?? "application/octet-stream",
+      "cache-control": "no-store",
+    },
+  });
+}
+
+function renderLinkPage(opts: {
+  token: string;
+  viewUrl: string;
+  downloadUrl: string;
+  isVideo: boolean;
+  contentType: string;
+  filename: string;
+  expiresAtEpochSeconds: number;
+}): string {
+  const media = opts.isVideo
+    ? `<video src="${opts.viewUrl}" controls playsinline></video>`
+    : `<img src="${opts.viewUrl}" alt="">`;
+
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beam</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #000;
+    --fg: #fff;
+    --fg-secondary: #bbb;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #fff; --fg: #000; --fg-secondary: #666; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  .content {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 480px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 16px;
+  }
+  img, video { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .expiry {
+    flex: 0 0 auto;
+    padding: 16px 16px 0;
+    text-align: center;
+    font-size: 15px;
+    letter-spacing: 0.03em;
+    color: var(--fg-secondary);
+  }
+  .bottombar {
+    flex: 0 0 auto;
+    display: block;
+    width: 100%;
+    border: none;
+    background: none;
+    appearance: none;
+    text-align: center;
+    padding: 28px 16px;
+    color: inherit;
+    font: inherit;
+    text-decoration: none;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    font-weight: 500;
+    font-size: 19px;
+    cursor: pointer;
+  }
+  .bottombar:active { opacity: 0.6; }
+</style>
+</head>
+<body>
+  <div class="content">${media}</div>
+  <div class="expiry">${formatExpiry(opts.expiresAtEpochSeconds)}</div>
+  <button class="bottombar" id="downloadBtn">Download</button>
+<script>
+(function () {
+  var rawUrl = ${JSON.stringify(`/l/${opts.token}/raw`)};
+  var fallbackUrl = ${JSON.stringify(opts.downloadUrl)};
+  var filename = ${JSON.stringify(opts.filename)};
+  var mime = ${JSON.stringify(opts.contentType)};
+
+  // macOS Safari also implements canShare({files}), so that alone isn't a
+  // reliable "is this a phone" check - the share sheet there just opens
+  // AirDrop/Mail, which is worse than a plain download. Gate on touch too.
+  var isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+  document.getElementById("downloadBtn").addEventListener("click", function () {
+    fetch(rawUrl)
+      .then(function (resp) { return resp.blob(); })
+      .then(function (blob) {
+        var file = new File([blob], filename, { type: mime });
+        if (isMobile && navigator.canShare && navigator.canShare({ files: [file] })) {
+          return navigator.share({ files: [file] }).catch(function () {});
+        }
+        var blobUrl = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = blobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 60000);
+      })
+      .catch(function () {
+        window.location.href = fallbackUrl;
+      });
+  });
+})();
+</script>
+</body>
+</html>`;
+}
+
+function formatExpiry(expiresAtEpochSeconds: number): string {
+  const remainingSeconds = expiresAtEpochSeconds - Math.floor(Date.now() / 1000);
+  if (remainingSeconds <= 0) return "Expired";
+  const totalMinutes = Math.floor(remainingSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `Expires in ${hours}h ${minutes}m` : `Expires in ${minutes}m`;
 }
 
 async function handleListUploads(request: Request, env: Env): Promise<Response> {
@@ -232,6 +412,7 @@ async function presign(
   method: "PUT" | "GET",
   key: string,
   ttlSeconds: number,
+  extraParams?: Record<string, string>,
 ): Promise<string> {
   const client = new AwsClient({
     accessKeyId: env.R2_ACCESS_KEY_ID,
@@ -241,6 +422,9 @@ async function presign(
   });
   const url = new URL(`${s3Endpoint(env)}/${key}`);
   url.searchParams.set("X-Amz-Expires", String(ttlSeconds));
+  for (const [name, value] of Object.entries(extraParams ?? {})) {
+    url.searchParams.set(name, value);
+  }
   const signed = await client.sign(new Request(url.toString(), { method }), {
     aws: { signQuery: true },
   });
