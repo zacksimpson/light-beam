@@ -16,7 +16,7 @@ This is a user-hosted source project, using a bring-your-own-server model. Every
 
 ## Privacy
 
-Beam sends only the photo / video you pick and the expiry you've set. It does not attach your name, account, or device identifier to an upload.
+Beam sends only the photo / video you pick and the expiry you've set. It does not attach your name, account, or device identifier to an upload, and it strips EXIF/location and other embedded metadata from the file itself before it ever leaves your phone.
 
 Network providers temporarily process your public IP through their own infrastructure, the same as any site running behind a CDN. (That's inherent to using any host at all)
 

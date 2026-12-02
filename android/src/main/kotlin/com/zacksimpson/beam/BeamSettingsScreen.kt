@@ -2,16 +2,19 @@ package com.zacksimpson.beam
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.thelightphone.sdk.LightScreen
 import com.thelightphone.sdk.SealedLightActivity
 import com.thelightphone.sdk.ui.LightBarButton
+import com.thelightphone.sdk.ui.LightIcon
 import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightText
 import com.thelightphone.sdk.ui.LightTextVariant
@@ -78,19 +81,22 @@ class BeamSettingsScreen(sealedActivity: SealedLightActivity) :
                     )
                 }
 
-                val pageTitle = when (val s = state) {
-                    is BeamSettingsState.Loaded -> s.pageTitle
-                    is BeamSettingsState.Failed -> s.pageTitle
-                }
-
                 ValueRow(
                     label = "Page Title",
-                    value = pageTitle,
+                    value = state.pageTitle,
                     onClick = {
+                        val pageTitle = state.pageTitle
                         navigateTo(screenFactory = { BeamPageTitleEditorScreen(it, pageTitle) }) { result ->
                             if (result != null && result.isNotBlank()) viewModel.setPageTitle(result)
                         }
                     },
+                )
+
+                ToggleRow(
+                    label = "Strip Metadata",
+                    description = "Removes EXIF and location data",
+                    enabled = state.stripMetadata,
+                    onToggle = viewModel::setStripMetadata,
                 )
             }
         }
@@ -109,5 +115,36 @@ private fun ValueRow(label: String, value: String, onClick: () -> Unit) {
     ) {
         LightText(text = label, variant = LightTextVariant.Detail)
         LightText(text = value, variant = LightTextVariant.Heading)
+    }
+}
+
+/** same shape as the system Settings toggles (e.g. General > Haptic Feedback): the
+ *  switch icon on the left, a heading-size title, and a smaller detail caption under
+ *  it. whole row is the hit target, tap anywhere to flip it. */
+@Composable
+private fun ToggleRow(label: String, description: String, enabled: Boolean, onToggle: (Boolean) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .lightClickable(onClick = { onToggle(!enabled) })
+            .padding(
+                start = 1.5f.gridUnitsAsDp(),
+                end = 1.5f.gridUnitsAsDp(),
+                top = 1f.gridUnitsAsDp(),
+                bottom = 1f.gridUnitsAsDp(),
+            ),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LightIcon(
+                icon = if (enabled) LightIcons.TOGGLE_STATE_ON else LightIcons.TOGGLE_STATE_OFF,
+                modifier = Modifier.padding(end = 1f.gridUnitsAsDp()),
+            )
+            LightText(text = label, variant = LightTextVariant.Heading)
+        }
+        LightText(
+            text = description,
+            variant = LightTextVariant.Detail,
+            modifier = Modifier.padding(start = 3f.gridUnitsAsDp()),
+        )
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.time.Instant
 
 sealed class BeamUploadState {
@@ -21,6 +22,7 @@ class BeamUploadViewModel(
     private val item: LightMedia.Item,
     private val api: BeamApi,
     private val linkRegistry: BeamLinkRegistry,
+    private val settingsStore: BeamSettingsStore,
 ) : LightViewModel<Unit>() {
 
     private val _state = MutableStateFlow<BeamUploadState>(BeamUploadState.Uploading)
@@ -41,6 +43,7 @@ class BeamUploadViewModel(
 
     private fun start() {
         viewModelScope.launch(Dispatchers.IO) {
+            var strippedFile: File? = null
             runCatching {
                 val kind = when (item) {
                     is LightMedia.Item.Image -> BeamMediaKind.IMAGE
@@ -50,22 +53,39 @@ class BeamUploadViewModel(
                     BeamMediaKind.IMAGE -> "image/jpeg"
                     BeamMediaKind.VIDEO -> "video/mp4"
                 }
-                val created = api.createUpload(kind, item.sizeBytes)
-                media.readItem(item) { stream ->
-                    api.uploadStream(
-                        uploadUrl = created.uploadUrl,
-                        contentType = contentType,
-                        sizeBytes = item.sizeBytes,
-                        input = stream,
-                        onProgress = { sent ->
-                            _progress.value = if (item.sizeBytes > 0) {
-                                (sent.toFloat() / item.sizeBytes.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                1f
-                            }
-                        },
-                    )
-                } ?: error("Couldn't read that file. It may have been deleted.")
+                val created = if (settingsStore.readStripMetadata()) {
+                    // strip EXIF/location and other privacy metadata before any of
+                    // this leaves the phone. stripping can change the file's size,
+                    // so we have to measure and upload the cleaned copy, not the
+                    // original.
+                    val cleaned = media.exportStripped(item)
+                        ?: error("Couldn't read that file. It may have been deleted.")
+                    strippedFile = cleaned
+                    val sizeBytes = cleaned.length()
+                    api.createUpload(kind, sizeBytes).also { created ->
+                        cleaned.inputStream().use { stream ->
+                            api.uploadStream(
+                                uploadUrl = created.uploadUrl,
+                                contentType = contentType,
+                                sizeBytes = sizeBytes,
+                                input = stream,
+                                onProgress = { sent -> updateProgress(sent, sizeBytes) },
+                            )
+                        }
+                    }
+                } else {
+                    api.createUpload(kind, item.sizeBytes).also { created ->
+                        media.readItem(item) { stream ->
+                            api.uploadStream(
+                                uploadUrl = created.uploadUrl,
+                                contentType = contentType,
+                                sizeBytes = item.sizeBytes,
+                                input = stream,
+                                onProgress = { sent -> updateProgress(sent, item.sizeBytes) },
+                            )
+                        } ?: error("Couldn't read that file. It may have been deleted.")
+                    }
+                }
                 // best-effort: this is only so the links screen can show a thumbnail
                 // later, never a reason to report a successful upload as failed.
                 runCatching { linkRegistry.record(created.token, item) }
@@ -73,10 +93,16 @@ class BeamUploadViewModel(
                     shareUrl = created.shareUrl,
                     expiresAt = Instant.fromEpochSeconds(created.expiresAtEpochSeconds),
                 )
+            }.also {
+                strippedFile?.delete()
             }.fold(
                 onSuccess = { _state.value = it },
                 onFailure = { _state.value = BeamUploadState.Failed(it.message ?: "Couldn't send that.") },
             )
         }
+    }
+
+    private fun updateProgress(sent: Long, totalBytes: Long) {
+        _progress.value = if (totalBytes > 0) (sent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 1f
     }
 }

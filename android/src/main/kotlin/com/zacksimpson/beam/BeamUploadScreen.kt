@@ -43,6 +43,7 @@ class BeamUploadScreen(
         item = item,
         api = BeamApi(BuildConfig.BEAM_SERVER_URL, BuildConfig.BEAM_UPLOAD_SECRET),
         linkRegistry = BeamLinkRegistry(lightContext.dataStore),
+        settingsStore = BeamSettingsStore(lightContext.dataStore),
     )
 
     override fun willShow() {
