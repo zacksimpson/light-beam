@@ -30,6 +30,27 @@ const LINK_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
 const RAW_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})/raw$`);
 const UPLOAD_ITEM_PATTERN = new RegExp(`^/uploads/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
 
+// one settings object for the whole deployment, not per-link - the same title
+// goes on every page. "_settings" can't collide with a real upload key since
+// those are always `${token}-${expiresAt}` and parseKey() already skips
+// anything without a dash.
+const SETTINGS_KEY = "_settings";
+const DEFAULT_PAGE_TITLE = "Beam";
+const MAX_PAGE_TITLE_LENGTH = 100;
+
+// same glyph as the SDK's own LightIcons.MEDIA (sdk/ui/.../ic_media_white.xml) - a photo
+// frame, ported from its Android vector drawable paths to SVG (same path-data grammar).
+// black square behind it since the icon itself is pure white strokes/fill.
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 39 39">
+<rect width="39" height="39" fill="#000"/>
+<g transform="translate(5.85,5.85) scale(0.7)">
+<path d="M37.5,37.5H1.5V1.5h36Z" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+<path d="M1.5,33.5l10,-10 4,4 10,10" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+<path d="M37.5,29.5l-12,-12 -11,11" fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+<path d="M14,12m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" fill="#fff"/>
+</g>
+</svg>`;
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -37,6 +58,16 @@ export default {
     if (url.pathname === "/uploads") {
       if (request.method === "POST") return handleCreateUpload(request, env);
       if (request.method === "GET") return handleListUploads(request, env);
+    }
+
+    if (url.pathname === "/settings" && request.method === "PUT") {
+      return handlePutSettings(request, env);
+    }
+
+    if (url.pathname === "/favicon.svg" && request.method === "GET") {
+      return new Response(FAVICON_SVG, {
+        headers: { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" },
+      });
     }
 
     const itemMatch = url.pathname.match(UPLOAD_ITEM_PATTERN);
@@ -114,6 +145,7 @@ async function handleLink(token: string, env: Env): Promise<Response> {
   const downloadUrl = await presign(env, "GET", found.key, DOWNLOAD_URL_TTL_SECONDS, {
     "response-content-disposition": `attachment; filename="${filename}"`,
   });
+  const settings = await readSettings(env);
 
   return new Response(
     renderLinkPage({
@@ -124,9 +156,44 @@ async function handleLink(token: string, env: Env): Promise<Response> {
       contentType,
       filename,
       expiresAtEpochSeconds: found.expiresAtEpochSeconds,
+      pageTitle: settings.pageTitle?.trim() || DEFAULT_PAGE_TITLE,
     }),
     { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } },
   );
+}
+
+interface Settings {
+  pageTitle?: string;
+}
+
+async function readSettings(env: Env): Promise<Settings> {
+  const object = await env.BUCKET.get(SETTINGS_KEY);
+  if (!object) return {};
+  try {
+    return await object.json();
+  } catch {
+    return {};
+  }
+}
+
+async function handlePutSettings(request: Request, env: Env): Promise<Response> {
+  const authError = requireAuth(request, env);
+  if (authError) return authError;
+
+  let body: { pageTitle?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return new Response("bad request", { status: 400 });
+  }
+
+  const pageTitle = body.pageTitle;
+  if (typeof pageTitle !== "string" || pageTitle.length === 0 || pageTitle.length > MAX_PAGE_TITLE_LENGTH) {
+    return new Response("invalid pageTitle", { status: 400 });
+  }
+
+  await env.BUCKET.put(SETTINGS_KEY, JSON.stringify({ pageTitle } satisfies Settings));
+  return new Response(null, { status: 204 });
 }
 
 // same-origin copy of the object, used by the share-sheet save flow on the
@@ -158,17 +225,21 @@ function renderLinkPage(opts: {
   contentType: string;
   filename: string;
   expiresAtEpochSeconds: number;
+  pageTitle: string;
 }): string {
   const media = opts.isVideo
     ? `<video src="${opts.viewUrl}" controls playsinline></video>`
     : `<img src="${opts.viewUrl}" alt="">`;
+  const title = escapeHtml(opts.pageTitle);
 
   return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Beam</title>
+<title>${title}</title>
+<meta property="og:title" content="${title}">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root {
     color-scheme: dark light;
@@ -272,6 +343,14 @@ function renderLinkPage(opts: {
 </script>
 </body>
 </html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function formatExpiry(expiresAtEpochSeconds: number): string {

@@ -49,6 +49,9 @@ private data class AdjustExpiryRequest(val expiresInHours: Double)
 @Serializable
 private data class AdjustExpiryResponse(val expiresAtEpochSeconds: Long)
 
+@Serializable
+private data class PutSettingsRequest(val pageTitle: String)
+
 class BeamApiException(message: String) : Exception(message)
 
 /**
@@ -155,6 +158,18 @@ class BeamApi(
             .patch(requestJson.toRequestBody("application/json".toMediaType()))
             .build()
         json.decodeFromString(AdjustExpiryResponse.serializer(), execute(request)).expiresAtEpochSeconds
+    }
+
+    suspend fun putPageTitle(pageTitle: String) = withContext(Dispatchers.IO) {
+        if (!isConfigured) throw BeamApiException("No server configured yet. See the Beam README.")
+        val requestJson = json.encodeToString(PutSettingsRequest.serializer(), PutSettingsRequest(pageTitle))
+        val request = Request.Builder()
+            .url("$serverBaseUrl/settings")
+            .addHeader("Authorization", "Bearer $uploadSecret")
+            .put(requestJson.toRequestBody("application/json".toMediaType()))
+            .build()
+        execute(request)
+        Unit
     }
 
     private fun execute(request: Request): String {

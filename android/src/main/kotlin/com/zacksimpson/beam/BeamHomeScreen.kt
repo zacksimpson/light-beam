@@ -39,6 +39,16 @@ class BeamHomeScreen(sealedActivity: SealedLightActivity) :
 
     override fun createViewModel(): BeamHomeViewModel = BeamHomeViewModel(lightContext.media)
 
+    override fun willShow() {
+        super.willShow()
+        GrayscaleFilter.keepColorOn(lightContext)
+    }
+
+    override fun onAppPause() {
+        super.onAppPause()
+        GrayscaleFilter.restoreGrayscale(lightContext)
+    }
+
     @Composable
     override fun Content() {
         val themeColors by LightThemeController.colors.collectAsState()
@@ -68,6 +78,9 @@ class BeamHomeScreen(sealedActivity: SealedLightActivity) :
                         },
                         onOpenLinks = {
                             navigateTo(screenFactory = { BeamLinksScreen(it) })
+                        },
+                        onOpenSettings = {
+                            navigateTo(screenFactory = { BeamSettingsScreen(it) })
                         },
                     )
                 }
@@ -126,9 +139,14 @@ private fun MediaListContent(
     media: LightMedia,
     onSelect: (LightMedia.Item) -> Unit,
     onOpenLinks: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
         LightTopBar(
+            leftButton = LightBarButton.LightIcon(
+                icon = LightIcons.LIST,
+                onClick = onOpenSettings,
+            ),
             center = LightTopBarCenter.Text("Beam"),
             rightButton = LightBarButton.LightIcon(
                 icon = LightIcons.TETHERING,
