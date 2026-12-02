@@ -1,13 +1,12 @@
 package com.zacksimpson.beam
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,10 +23,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import com.thelightphone.sdk.LightMedia
 import com.thelightphone.sdk.ui.LightGrid
-import com.thelightphone.sdk.ui.LightIcon
-import com.thelightphone.sdk.ui.LightIcons
 import com.thelightphone.sdk.ui.LightLazyScrollView
 import com.thelightphone.sdk.ui.LightScrollBarPosition
+import com.thelightphone.sdk.ui.LightText
+import com.thelightphone.sdk.ui.LightTextVariant
 import com.thelightphone.sdk.ui.gridUnitsAsDp
 import com.thelightphone.sdk.ui.lightClickable
 
@@ -113,16 +112,15 @@ private fun MediaTile(
     // re-runs the same fade-in rather than holding every decoded bitmap for the life of
     // the screen.
     var bitmap by remember(item.id) { mutableStateOf<ImageBitmap?>(null) }
+    var videoDurationSeconds by remember(item.id) { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(item.id) {
-        bitmap = decodeThumbnail(media, item, targetPx)
+        val decoded = decodeThumbnail(media, item, targetPx)
+        bitmap = decoded.bitmap
+        videoDurationSeconds = decoded.durationSeconds
     }
 
-    val alpha by animateFloatAsState(
-        targetValue = if (bitmap != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "mediaFadeIn",
-    )
+    val alpha = rememberFadeInAlpha(visible = bitmap != null)
 
     Box(modifier = modifier.lightClickable(onClick = onClick)) {
         Box(
@@ -138,10 +136,15 @@ private fun MediaTile(
                 modifier = Modifier.fillMaxSize().alpha(alpha),
             )
         }
-        if (item is LightMedia.Item.Video) {
-            LightIcon(
-                icon = LightIcons.PLAY,
-                modifier = Modifier.align(Alignment.Center),
+        // duration label over the thumbnail, rather than a play icon (also what
+        // photos-tool landed on, to match the LightOS Album tool's own look).
+        videoDurationSeconds?.let { seconds ->
+            LightText(
+                text = formatVideoDuration(seconds),
+                variant = LightTextVariant.Fine,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 0.45f.gridUnitsAsDp()),
             )
         }
     }

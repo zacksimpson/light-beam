@@ -3,11 +3,14 @@ package com.zacksimpson.beam
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import com.thelightphone.sdk.LightMedia
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+
+data class BeamThumbnail(val bitmap: ImageBitmap?, val durationSeconds: Int? = null)
 
 // same shape as photos-tool's AssetImageLoader: decoding is CPU-bound, so a fast scroll
 // over many grid tiles can otherwise fire a decode per tile at once and starve the UI
@@ -34,25 +37,38 @@ private val cache = object : LruCache<Pair<Long, Int>, ImageBitmap>(CACHE_BUDGET
 private val imageDecodeSemaphore = Semaphore(permits = 3)
 private val videoDecodeSemaphore = Semaphore(permits = 1)
 
+// duration doesn't depend on targetPx like the bitmap does, and never changes for a given
+// video, so it's keyed by item id alone and never needs the bitmap cache's size-based
+// eviction - an Int per video is trivial next to the bitmaps it's cached alongside.
+private val durationCache = ConcurrentHashMap<Long, Int>()
+
 // a fast fling passes many tiles in well under this window; waiting this long before even
 // starting a decode means those tiles are never decoded at all (the LaunchedEffect that
 // calls this is cancelled the moment its tile leaves composition, cancelling this delay
 // right along with it) - only tiles the scroll actually settles on pay the decode cost.
 private const val DECODE_START_DELAY_MS = 150L
 
-suspend fun decodeThumbnail(media: LightMedia, item: LightMedia.Item, targetPx: Int): ImageBitmap? {
+suspend fun decodeThumbnail(media: LightMedia, item: LightMedia.Item, targetPx: Int): BeamThumbnail {
     val key = item.id to targetPx
-    cache[key]?.let { return it }
+    cache[key]?.let { return BeamThumbnail(it, durationCache[item.id]) }
     delay(DECODE_START_DELAY_MS)
     val semaphore = if (item is LightMedia.Item.Video) videoDecodeSemaphore else imageDecodeSemaphore
     return semaphore.withPermit {
-        cache[key]?.let { return@withPermit it }
+        cache[key]?.let { return@withPermit BeamThumbnail(it, durationCache[item.id]) }
         withContext(Dispatchers.Default) {
-            val decoded = when (item) {
-                is LightMedia.Item.Image -> media.decodeImage(item, targetPx)
-                is LightMedia.Item.Video -> media.decodeVideoThumbnail(item, targetPx)
+            when (item) {
+                is LightMedia.Item.Image -> {
+                    val decoded = media.decodeImage(item, targetPx)
+                    decoded?.also { cache.put(key, it) }
+                    BeamThumbnail(decoded)
+                }
+                is LightMedia.Item.Video -> {
+                    val decoded = media.decodeVideoThumbnail(item, targetPx)
+                    decoded.bitmap?.also { cache.put(key, it) }
+                    decoded.durationSeconds?.let { durationCache[item.id] = it }
+                    BeamThumbnail(decoded.bitmap, decoded.durationSeconds)
+                }
             }
-            decoded?.also { cache.put(key, it) }
         }
     }
 }
