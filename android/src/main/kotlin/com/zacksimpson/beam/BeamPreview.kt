@@ -2,12 +2,17 @@ package com.zacksimpson.beam
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
 import android.media.ExifInterface
 import androidx.compose.ui.graphics.asAndroidBitmap
 import com.thelightphone.sdk.LightMedia
 import java.io.ByteArrayOutputStream
 import kotlin.math.max
+import kotlin.math.min
 
 // small jpeg uploaded next to the media so texting the link shows a card (og:image).
 // messaging apps skip big preview images, so this stays well under a camera original.
@@ -22,8 +27,43 @@ suspend fun buildPreviewJpeg(media: LightMedia, item: LightMedia.Item): ByteArra
         is LightMedia.Item.Image -> decodeImagePreview(media, item)
         is LightMedia.Item.Video ->
             media.decodeVideoThumbnail(item, PREVIEW_MAX_EDGE_PX).bitmap?.asAndroidBitmap()
+                ?.let { withPlayIcon(it) }
     } ?: return null
     return encodeJpeg(bitmap)
+}
+
+// same triangle as the light ui play icon (ic_play_white, a 33x40 viewport), centered
+// so a video's preview doesn't read as a photo. a faint dark disc behind it keeps it
+// visible over bright frames.
+private const val PLAY_ICON_WIDTH = 33f
+private const val PLAY_ICON_HEIGHT = 40f
+private const val PLAY_DISC_FRACTION = 0.24f
+
+private fun withPlayIcon(source: Bitmap): Bitmap {
+    // the decoded frame can be immutable or hardware backed, so draw on a copy
+    val frame = source.copy(Bitmap.Config.ARGB_8888, true) ?: return source
+    val canvas = Canvas(frame)
+    val cx = frame.width / 2f
+    val cy = frame.height / 2f
+    val discRadius = min(frame.width, frame.height) * PLAY_DISC_FRACTION / 2f
+
+    canvas.drawCircle(cx, cy, discRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(115, 0, 0, 0)
+    })
+
+    val iconHeight = discRadius
+    val iconWidth = iconHeight * PLAY_ICON_WIDTH / PLAY_ICON_HEIGHT
+    // a triangle looks off-center when its bounding box is, so nudge it right a touch
+    val left = cx - iconWidth / 2f + iconWidth * 0.08f
+    val top = cy - iconHeight / 2f
+    val triangle = Path().apply {
+        moveTo(left, top)
+        lineTo(left + iconWidth, cy)
+        lineTo(left, top + iconHeight)
+        close()
+    }
+    canvas.drawPath(triangle, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    return frame
 }
 
 private suspend fun decodeImagePreview(media: LightMedia, item: LightMedia.Item.Image): Bitmap? {
