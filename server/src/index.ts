@@ -7,7 +7,6 @@ export interface Env {
   R2_ACCESS_KEY_ID: string;
   R2_SECRET_ACCESS_KEY: string;
   R2_BUCKET_NAME: string;
-  PUBLIC_BASE_URL: string;
   DEFAULT_EXPIRY_HOURS?: string;
 }
 
@@ -28,7 +27,18 @@ const MAX_EXPIRY_HOURS = 24 * 30;
 const TOKEN_HEX_CHARS = 24;
 const LINK_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
 const RAW_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})/raw$`);
+const PREVIEW_PATTERN = new RegExp(`^/l/([0-9a-f]{${TOKEN_HEX_CHARS}})/preview$`);
 const UPLOAD_ITEM_PATTERN = new RegExp(`^/uploads/([0-9a-f]{${TOKEN_HEX_CHARS}})$`);
+
+// small jpeg the app uploads next to the media, used as the og:image so texting
+// a link shows a card. keyed by token alone (no expiry in the name) so it
+// never matches the `${token}-` prefix lookup or parseKey(), and adjusting a
+// link's expiry doesn't touch it. every path that deletes the media must also
+// delete this: the hourly sweep, manual delete, and opening an expired link.
+const PREVIEW_KEY_PREFIX = "p/";
+// a preview with no media next to it is an orphan (upload died halfway, media
+// deleted by hand). only swept once it's this old so an upload in flight is safe.
+const ORPHAN_PREVIEW_GRACE_MS = 60 * 60 * 1000;
 
 // one settings object for the whole deployment, not per-link - the same title
 // goes on every page. "_settings" can't collide with a real upload key since
@@ -76,6 +86,11 @@ export default {
       if (request.method === "PATCH") return handleAdjustExpiry(itemMatch[1], request, env);
     }
 
+    const previewMatch = url.pathname.match(PREVIEW_PATTERN);
+    if (request.method === "GET" && previewMatch) {
+      return handlePreview(previewMatch[1], env);
+    }
+
     const rawMatch = url.pathname.match(RAW_PATTERN);
     if (request.method === "GET" && rawMatch) {
       return handleRaw(rawMatch[1], env);
@@ -83,7 +98,7 @@ export default {
 
     const linkMatch = url.pathname.match(LINK_PATTERN);
     if (request.method === "GET" && linkMatch) {
-      return handleLink(linkMatch[1], env);
+      return handleLink(linkMatch[1], url.origin, env);
     }
 
     return new Response("not found", { status: 404 });
@@ -123,16 +138,17 @@ async function handleCreateUpload(request: Request, env: Env): Promise<Response>
   const key = objectKey(token, expiresAtEpochSeconds);
 
   const uploadUrl = await presign(env, "PUT", key, UPLOAD_URL_TTL_SECONDS);
-  const shareUrl = `${env.PUBLIC_BASE_URL}/l/${token}`;
+  const previewUploadUrl = await presign(env, "PUT", previewKey(token), UPLOAD_URL_TTL_SECONDS);
+  const shareUrl = `${new URL(request.url).origin}/l/${token}`;
 
-  return Response.json({ uploadUrl, shareUrl, expiresAtEpochSeconds, token });
+  return Response.json({ uploadUrl, previewUploadUrl, shareUrl, expiresAtEpochSeconds, token });
 }
 
-async function handleLink(token: string, env: Env): Promise<Response> {
+async function handleLink(token: string, origin: string, env: Env): Promise<Response> {
   const found = await findByToken(env, token);
   const now = Math.floor(Date.now() / 1000);
   if (!found || now >= found.expiresAtEpochSeconds) {
-    if (found) await env.BUCKET.delete(found.key).catch(() => {});
+    if (found) await env.BUCKET.delete([found.key, previewKey(token)]).catch(() => {});
     return new Response("this link has expired", { status: 410 });
   }
 
@@ -147,9 +163,16 @@ async function handleLink(token: string, env: Env): Promise<Response> {
   });
   const settings = await readSettings(env);
 
+  // old links and non-app uploads have no preview object. photos still get a
+  // preview (handlePreview falls back to the original), videos just have none.
+  const hasPreview = !!(await env.BUCKET.head(previewKey(token)));
+  const previewUrl = hasPreview || !isVideo ? `${origin}/l/${token}/preview` : null;
+
   return new Response(
     renderLinkPage({
       token,
+      pageUrl: `${origin}/l/${token}`,
+      previewUrl,
       viewUrl,
       downloadUrl,
       isVideo,
@@ -196,6 +219,31 @@ async function handlePutSettings(request: Request, env: Env): Promise<Response> 
   return new Response(null, { status: 204 });
 }
 
+// stable, unauthenticated url for the og:image. serves the small uploaded
+// preview, or the original photo if there isn't one. messaging apps fetch this
+// on their own schedule, so it can't be a presigned url (those die in minutes).
+async function handlePreview(token: string, env: Env): Promise<Response> {
+  const found = await findByToken(env, token);
+  const now = Math.floor(Date.now() / 1000);
+  if (!found || now >= found.expiresAtEpochSeconds) {
+    return new Response("this link has expired", { status: 410 });
+  }
+
+  const preview = await env.BUCKET.get(previewKey(token));
+  if (preview) {
+    return new Response(preview.body, {
+      headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=300" },
+    });
+  }
+
+  const original = await env.BUCKET.get(found.key);
+  const contentType = original?.httpMetadata?.contentType ?? "";
+  if (!original || !contentType.startsWith("image/")) return new Response("not found", { status: 404 });
+  return new Response(original.body, {
+    headers: { "content-type": contentType, "cache-control": "public, max-age=300" },
+  });
+}
+
 // same-origin copy of the object, used by the share-sheet save flow on the
 // link page - a fetch() against the presigned R2 url would need CORS headers
 // R2 doesn't send, but the worker's own binding has no such restriction.
@@ -219,6 +267,8 @@ async function handleRaw(token: string, env: Env): Promise<Response> {
 
 function renderLinkPage(opts: {
   token: string;
+  pageUrl: string;
+  previewUrl: string | null;
   viewUrl: string;
   downloadUrl: string;
   isVideo: boolean;
@@ -239,6 +289,12 @@ function renderLinkPage(opts: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <meta property="og:title" content="${title}">
+<meta property="og:type" content="website">
+<meta property="og:url" content="${opts.pageUrl}">
+<meta property="og:description" content="${opts.isVideo ? "Video" : "Photo"} shared with Beam. Open to view and download the original.">
+${opts.previewUrl ? `<meta property="og:image" content="${opts.previewUrl}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="${opts.previewUrl}">` : `<meta name="twitter:card" content="summary">`}
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root {
@@ -388,7 +444,7 @@ async function handleListUploads(request: Request, env: Env): Promise<Response> 
         token: parsed.token,
         sizeBytes: object.size,
         expiresAtEpochSeconds: parsed.expiresAtEpochSeconds,
-        shareUrl: `${env.PUBLIC_BASE_URL}/l/${parsed.token}`,
+        shareUrl: `${new URL(request.url).origin}/l/${parsed.token}`,
       });
     }
     cursor = listed.truncated ? listed.cursor : undefined;
@@ -403,6 +459,8 @@ async function handleDeleteUpload(token: string, request: Request, env: Env): Pr
   if (authError) return authError;
 
   const found = await findByToken(env, token);
+  // preview goes either way, so a stray one never outlives a deleted link
+  await env.BUCKET.delete(previewKey(token));
   if (!found) return new Response("not found", { status: 404 });
   await env.BUCKET.delete(found.key);
   return new Response(null, { status: 204 });
@@ -445,17 +503,36 @@ async function handleAdjustExpiry(token: string, request: Request, env: Env): Pr
 
 async function sweepExpired(env: Env): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
+  const liveTokens = new Set<string>();
+  const previews: Array<{ key: string; token: string; uploaded: Date }> = [];
   let cursor: string | undefined;
   do {
     const listed = await env.BUCKET.list({ cursor, limit: 1000 });
     for (const object of listed.objects) {
+      if (object.key.startsWith(PREVIEW_KEY_PREFIX)) {
+        previews.push({
+          key: object.key,
+          token: object.key.slice(PREVIEW_KEY_PREFIX.length),
+          uploaded: object.uploaded,
+        });
+        continue;
+      }
       const parsed = parseKey(object.key);
-      if (parsed && now >= parsed.expiresAtEpochSeconds) {
-        await env.BUCKET.delete(object.key);
+      if (!parsed) continue;
+      if (now >= parsed.expiresAtEpochSeconds) {
+        await env.BUCKET.delete([object.key, previewKey(parsed.token)]);
+      } else {
+        liveTokens.add(parsed.token);
       }
     }
     cursor = listed.truncated ? listed.cursor : undefined;
   } while (cursor);
+
+  // second pass for previews whose media is gone for any reason
+  for (const preview of previews) {
+    const old = Date.now() - preview.uploaded.getTime() > ORPHAN_PREVIEW_GRACE_MS;
+    if (old && !liveTokens.has(preview.token)) await env.BUCKET.delete(preview.key);
+  }
 }
 
 async function findByToken(
@@ -467,6 +544,10 @@ async function findByToken(
   if (!object) return null;
   const parsed = parseKey(object.key);
   return parsed ? { key: object.key, expiresAtEpochSeconds: parsed.expiresAtEpochSeconds } : null;
+}
+
+function previewKey(token: string): string {
+  return `${PREVIEW_KEY_PREFIX}${token}`;
 }
 
 function objectKey(token: string, expiresAtEpochSeconds: number): string {

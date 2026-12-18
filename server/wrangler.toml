@@ -13,7 +13,6 @@ bucket_name = "light-beam-uploads"
 
 # non-secret config. edit these for your own deployment.
 [vars]
-PUBLIC_BASE_URL = "https://light-beam.your-subdomain.workers.dev"
 DEFAULT_EXPIRY_HOURS = "24"
 R2_BUCKET_NAME = "light-beam-uploads"
 

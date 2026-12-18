@@ -12,6 +12,7 @@ This is a user-hosted source project, using a bring-your-own-server model. Every
 * Recipients receive the file in its original quality, with an ability to download to their device
 * Links expire automatically (24 hours by default) and get swept from storage after
 * Copy the link to your clipboard to paste into a text message
+* Links show a thumbnail preview card when texted (Messages, Google Messages), for photos and videos
 * No account, no shared backend, and your data never touches someone else's server
 
 ## Privacy
@@ -19,6 +20,8 @@ This is a user-hosted source project, using a bring-your-own-server model. Every
 Beam sends only the photo / video you pick and the expiry you've set. It does not attach your name, account, or device identifier to an upload, and it strips EXIF/location and other embedded metadata from the file itself before it ever leaves your phone.
 
 Network providers temporarily process your public IP through their own infrastructure, the same as any site running behind a CDN. (That's inherent to using any host at all)
+
+A small, metadata-free thumbnail of the media is stored alongside it so messaging apps can show a preview card. It is deleted at the same time as the media.
 
 The file is deleted once its link expires, swept hourly with a bucket-wide lifecycle rule as a second safety net. There's no backup copy anywhere.
 

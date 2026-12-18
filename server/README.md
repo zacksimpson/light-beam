@@ -15,8 +15,6 @@ you deploy your own copy.
 
 Edit `wrangler.toml`:
 
-- `PUBLIC_BASE_URL` - set this once you know your worker's URL (step 3), then
-  redeploy.
 - `R2_BUCKET_NAME` - matches the bucket you created.
 - `DEFAULT_EXPIRY_HOURS` - how long a new link lives before deletion (24 is
   reasonable). Only adjustable per-link afterward, from Active Links - not
@@ -43,9 +41,10 @@ npm install
 npm run deploy
 ```
 
-Wrangler prints the worker's URL on first deploy - put that in
-`PUBLIC_BASE_URL` and the Android tool's `BEAM_SERVER_URL`, then deploy again
-so share links point at the right place.
+Wrangler prints the worker's URL on first deploy - put that in the Android
+tool's `BEAM_SERVER_URL`. Share links are built from whatever address the app
+called, so the worker has no base URL of its own to configure (older versions
+had a `PUBLIC_BASE_URL` var, which is no longer read and can be deleted).
 
 ## 4. Add a cleanup backstop
 
@@ -53,6 +52,9 @@ The hourly cron in `wrangler.toml` is the primary cleanup path. As a backstop,
 add an R2 lifecycle rule (R2 → your bucket → Settings → Object lifecycle
 rules) deleting everything after a couple days - well past
 `DEFAULT_EXPIRY_HOURS`, so it only fires if the cron's been broken a while.
+This also covers the preview files (under `p/`, see below), so a stray one
+can't outlive it. It would also remove the page title setting, which lives in
+the same bucket - just set it again from the app.
 
 ## How it works
 
@@ -64,12 +66,36 @@ rules) deleting everything after a couple days - well past
 - Opening the share link (`GET /l/:token`) serves a small page showing the
   media, how long it has left, and a download button, all backed by freshly
   presigned R2 GET URLs - or `410` if the link's already expired.
+- Each link also gets a small preview jpeg (about 100 KB) stored at `p/<token>`,
+  uploaded by the app right after the media. The link page points its
+  `og:image` at `GET /l/:token/preview`, which is what makes messaging apps
+  (Messages, Google Messages, etc.) show a card with a thumbnail when the link
+  is texted. Links with no preview (made before this existed, or by a client
+  that didn't send one) fall back to the original for photos, and to no image
+  for videos.
 - An hourly cron sweeps the bucket and deletes anything expired, independent
   of whatever R2's own lifecycle rule (above) is doing. Two unrelated things
   have to fail for storage to pile up.
+- `POST /uploads` returns a second presigned URL, `previewUploadUrl`, for the
+  preview. A client that ignores it just gets links without a preview image.
 - `PUT /settings` (same shared secret) sets the title shown on every link's
   page - the Android tool's Settings screen calls this. Defaults to "Beam"
   if it's never been set.
+
+### Cleanup: every place the media goes, the preview goes too
+
+The preview lives under its own key (`p/<token>`, no expiry in the name), so
+it never matches the `<token>-` lookup that finds a link's media and changing
+a link's expiry doesn't touch it. That means each code path that removes the
+media has to remove the preview explicitly. If you add another one, do the same:
+
+- the hourly sweep deletes the preview along with its expired media, and
+  also deletes any preview with no live media next to it (an upload that died
+  halfway, media deleted by hand). previews younger than an hour are left alone
+  so an upload in flight isn't caught.
+- `DELETE /uploads/:token` deletes both, even if the media is already gone.
+- opening an expired link deletes both, same as the media always was.
+- the lifecycle rule above is the backstop for all of it.
 
 The expiry itself lives in the object's key (`<token>-<expires-at-epoch>`),
 not a database - checking or sweeping a link only ever needs the key it's
