@@ -11,6 +11,11 @@ crons = ["0 * * * *"]
 binding = "BUCKET"
 bucket_name = "light-beam-uploads"
 
+# page title and other settings. no id here on purpose: wrangler creates the
+# namespace on first deploy, so nobody's cloud ids live in this repo.
+[[kv_namespaces]]
+binding = "SETTINGS"
+
 # non-secret config. edit these for your own deployment.
 [vars]
 DEFAULT_EXPIRY_HOURS = "24"

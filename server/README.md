@@ -41,6 +41,11 @@ npm install
 npm run deploy
 ```
 
+The first deploy also creates a small Workers KV namespace for the `SETTINGS`
+binding in `wrangler.toml` (the page title lives there). There's nothing to
+set up by hand, and its id isn't in the config, so none of your cloud ids end
+up in a repo. This needs the Wrangler 4 that `npm install` pulls in.
+
 Wrangler prints the worker's URL on first deploy - put that in the Android
 tool's `BEAM_SERVER_URL`. Share links are built from whatever address the app
 called, so the worker has no base URL of its own to configure (older versions
@@ -80,7 +85,11 @@ the same bucket - just set it again from the app.
   preview. A client that ignores it just gets links without a preview image.
 - `PUT /settings` (same shared secret) sets the title shown on every link's
   page - the Android tool's Settings screen calls this. Defaults to "Beam"
-  if it's never been set.
+  if it's never been set. It's stored in Workers KV (the `SETTINGS` binding),
+  not the bucket, on purpose: the hourly sweep and the lifecycle rule above
+  both delete by age, and the title has to outlive them. Anything you add
+  that cleans up the bucket won't touch it, but don't point such a cleanup at
+  the KV namespace.
 
 ### Cleanup: every place the media goes, the preview goes too
 

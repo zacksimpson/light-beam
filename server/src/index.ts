@@ -2,6 +2,7 @@ import { AwsClient } from "aws4fetch";
 
 export interface Env {
   BUCKET: R2Bucket;
+  SETTINGS: KVNamespace;
   UPLOAD_SECRET: string;
   R2_ACCOUNT_ID: string;
   R2_ACCESS_KEY_ID: string;
@@ -40,11 +41,10 @@ const PREVIEW_KEY_PREFIX = "p/";
 // deleted by hand). only swept once it's this old so an upload in flight is safe.
 const ORPHAN_PREVIEW_GRACE_MS = 60 * 60 * 1000;
 
-// one settings object for the whole deployment, not per-link - the same title
-// goes on every page. "_settings" can't collide with a real upload key since
-// those are always `${token}-${expiresAt}` and parseKey() already skips
-// anything without a dash.
-const SETTINGS_KEY = "_settings";
+// one settings value for the whole deployment, not per-link - the same title
+// goes on every page. it lives in kv, not the bucket: the bucket's cron sweep and
+// lifecycle rule delete by age, and the title has to outlive both.
+const SETTINGS_KEY = "settings";
 const DEFAULT_PAGE_TITLE = "Beam";
 const MAX_PAGE_TITLE_LENGTH = 100;
 
@@ -190,13 +190,7 @@ interface Settings {
 }
 
 async function readSettings(env: Env): Promise<Settings> {
-  const object = await env.BUCKET.get(SETTINGS_KEY);
-  if (!object) return {};
-  try {
-    return await object.json();
-  } catch {
-    return {};
-  }
+  return (await env.SETTINGS.get<Settings>(SETTINGS_KEY, "json")) ?? {};
 }
 
 async function handlePutSettings(request: Request, env: Env): Promise<Response> {
@@ -215,7 +209,7 @@ async function handlePutSettings(request: Request, env: Env): Promise<Response> 
     return new Response("invalid pageTitle", { status: 400 });
   }
 
-  await env.BUCKET.put(SETTINGS_KEY, JSON.stringify({ pageTitle } satisfies Settings));
+  await env.SETTINGS.put(SETTINGS_KEY, JSON.stringify({ pageTitle } satisfies Settings));
   return new Response(null, { status: 204 });
 }
 
