@@ -253,7 +253,9 @@ function renderLinkPage(opts: {
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     background: var(--bg);
@@ -270,8 +272,10 @@ function renderLinkPage(opts: {
     align-items: center;
     justify-content: center;
     padding: 0 16px;
+    overflow: hidden;
   }
-  img, video { max-width: 100%; max-height: 100%; object-fit: contain; }
+  /* body is exactly viewport height so media shrinks to fit instead of pushing expiry and download off screen */
+  img, video { max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
   .expiry {
     flex: 0 0 auto;
     padding: 16px 16px 0;
