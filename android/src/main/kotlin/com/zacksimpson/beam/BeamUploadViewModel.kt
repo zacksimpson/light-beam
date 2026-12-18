@@ -86,6 +86,10 @@ class BeamUploadViewModel(
                         } ?: error("Couldn't read that file. It may have been deleted.")
                     }
                 }
+                // best-effort: without a preview the link just texts as a plain url
+                created.previewUploadUrl?.let { previewUrl ->
+                    runCatching { buildPreviewJpeg(media, item)?.let { api.uploadPreview(previewUrl, it) } }
+                }
                 // best-effort: this is only so the links screen can show a thumbnail
                 // later, never a reason to report a successful upload as failed.
                 runCatching { linkRegistry.record(created.token, item) }

@@ -27,6 +27,8 @@ private data class CreateUploadRequest(
 @Serializable
 data class CreateUploadResponse(
     val uploadUrl: String,
+    // null from a server that predates link previews
+    val previewUploadUrl: String? = null,
     val shareUrl: String,
     val expiresAtEpochSeconds: Long,
     val token: String,
@@ -121,6 +123,16 @@ class BeamApi(
             }
         }
         val request = Request.Builder().url(uploadUrl).put(requestBody).build()
+        execute(request)
+        Unit
+    }
+
+    /** puts the small preview jpeg to its presigned url (see BeamPreview.kt). */
+    suspend fun uploadPreview(uploadUrl: String, jpeg: ByteArray) = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(uploadUrl)
+            .put(jpeg.toRequestBody("image/jpeg".toMediaType()))
+            .build()
         execute(request)
         Unit
     }

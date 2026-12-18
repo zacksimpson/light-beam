@@ -42,6 +42,12 @@ own deployment of `../server`. Left blank, the tool just reports it isn't
 configured instead of trying to reach anyone's server. `local.properties` is
 gitignored - nobody's values ever end up in this repo.
 
+After a send, the tool also uploads a small thumbnail (a downscaled jpeg, or a
+frame from a video) so the link shows a preview card when texted. It's
+best-effort: if that upload fails the link still works, it just texts as a
+plain URL. This needs the matching server version (`previewUploadUrl` in the
+upload response), see `../server/README.md`.
+
 ## Build and install
 
 The build itself runs from the `light-sdk-beam` checkout, since that's where
