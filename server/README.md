@@ -51,6 +51,19 @@ tool's `BEAM_SERVER_URL`. Share links are built from whatever address the app
 called, so the worker has no base URL of its own to configure (older versions
 had a `PUBLIC_BASE_URL` var, which is no longer read and can be deleted).
 
+### Updating an existing deployment
+
+Pull, run `npm install`, then `npm run deploy` again. If you deployed before
+link previews existed:
+
+- the deploy creates the KV namespace for the page title. Your old title
+  (if it was ever set) was stored in the bucket and isn't carried over, so
+  set it again from the app's Settings.
+- `PUBLIC_BASE_URL` is no longer used, so share links are built from the
+  address the app called. Delete the var from your own `wrangler.toml`.
+- reinstall the Android tool too. Until you do, links still work and photos
+  show a preview card using the original image, but videos have no preview.
+
 ## 4. Add a cleanup backstop
 
 The hourly cron in `wrangler.toml` is the primary cleanup path. As a backstop,
